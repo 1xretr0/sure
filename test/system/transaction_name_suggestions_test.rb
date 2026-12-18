@@ -87,6 +87,40 @@ class TransactionNameSuggestionsTest < ApplicationSystemTestCase
     assert_category categories(:food_and_drink)
   end
 
+  test "typed name survives leaving the field after a superseded search request" do
+    visit new_transaction_url(account_id: accounts(:depository).id)
+
+    # Hang the first search until the app aborts it, as a slow mobile connection would.
+    page.execute_script(<<~JS)
+      const originalFetch = window.fetch;
+      let hung = false;
+      window.fetch = (url, init) => {
+        const requestUrl = new URL(url, window.location.href);
+        const query = requestUrl.searchParams.get("q");
+        if (requestUrl.pathname !== "/transactions/name_suggestions") return originalFetch(url, init);
+
+        if (!hung && query === "My") {
+          hung = true;
+          document.documentElement.dataset.hungSearch = "true";
+          return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+        }
+        if (query === "My coffee") document.documentElement.dataset.finalSearchCallback = requestUrl.searchParams.get("callback_id");
+        return originalFetch(url, init);
+      };
+    JS
+
+    find("#entry_name").send_keys("My")
+    assert_selector "html[data-hung-search]"
+    find("#entry_name").send_keys(" coffee")
+    assert_selector "html[data-final-search-callback]"
+    callback_id = find("html")["data-final-search-callback"]
+    assert_selector "[data-hw-combobox-target='endOfOptionsStream'][data-callback-id='#{callback_id}']", visible: :all
+
+    find("input[name='entry[amount]']").click
+
+    assert_field "entry_name", with: "My coffee"
+  end
+
   private
     def open_new_transaction
       # Open the modal from its real parent page so submission returns to the

@@ -14,11 +14,12 @@ HwComboboxController.prototype._filterAsync = async function(inputType) {
   }
   this._searchAbortController = new AbortController();
 
+  const callbackId = this._enqueueCallback();
   const query = {
     q: this._fullQuery,
     input_type: inputType,
     for_id: this.element.dataset.asyncId,
-    callback_id: this._enqueueCallback()
+    callback_id: callbackId
   };
 
   const url = new URL(this.asyncSrcValue, window.location.origin);
@@ -42,6 +43,10 @@ HwComboboxController.prototype._filterAsync = async function(inputType) {
     }
   } catch (e) {
     if (e.name !== "AbortError") throw e;
+    // The gem runs callbacks strictly in queue order; an aborted request's id would
+    // otherwise block every later callback, so the typed text is never committed to
+    // the hidden field and gets cleared when the combobox closes.
+    this._dequeueCallback(callbackId);
   }
 };
 
